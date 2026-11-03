@@ -318,6 +318,7 @@ body.pv .tiers.grouped .tgroup { padding-top: 18px; }
 .tgroup .amt { font: 800 30px/1 var(--display); letter-spacing: -.022em; color: var(--ink); }
 .tgroup .amt.sm { font-size: 24px; }
 .tgroup .amt small { font: 700 13px var(--body); color: var(--soft); margin-left: 4px; letter-spacing: 0; }
+.tg-row .sub p.pvisit { color: var(--ink); }
 .tg-note { margin: 0; font-size: 12px; color: var(--soft); }
 .tg-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 4px; flex: 1; }
 .tg-row .sub { border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
@@ -1351,7 +1352,7 @@ function render() {
         <ul>
           <li>One payment at your first visit</li>
           <li><b>No processing fee, even by credit card</b></li>
-          ${c.disc ? `<li class="num">Works out to ${money(perVisit)} per visit</li>` : ""}
+          <li class="num">Works out to ${money(perVisit)} per visit</li>
         </ul>
         <div class="tick"><i></i>I choose this</div>
       </div>
@@ -1361,9 +1362,9 @@ function render() {
         <p class="tg-note num">Total ${money(c.total)}. First payment at your first visit, then monthly. Choose how:</p>
         <div class="tg-row">
           <div class="sub"><b>A · Bank withdrawal</b><span class="pill quiet">No fee</span>
-            <p>Automatic withdrawals through GoCardless on the ${drawDay} of each month</p><div class="tick"><i></i>I choose this</div></div>
+            <p>Automatic withdrawals through GoCardless on the ${drawDay} of each month</p><p class="num pvisit">Works out to ${money(c.price)} per visit</p><div class="tick"><i></i>I choose this</div></div>
           <div class="sub"><b>B · Credit card</b><span class="pill quiet cardfee">+ ${CARD_FEE}% card fee</span>
-            <p class="num">Charged in office on the same dates, about ${money(cardFee)} in fees in total. <b>The card fee can't be claimed on insurance.</b></p><div class="tick"><i></i>I choose this</div></div>
+            <p class="num">Charged in office on the same dates, about ${money(cardFee)} in fees in total. <b>The card fee can't be claimed on insurance.</b></p><p class="num pvisit">Works out to ${money(r2(c.price * (1 + CARD_FEE / 100)))} per visit</p><div class="tick"><i></i>I choose this</div></div>
         </div>
       </div>` : ""}
     </div>

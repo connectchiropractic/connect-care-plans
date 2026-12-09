@@ -702,6 +702,9 @@ const TIMEFRAMES = [{ label: "6 months", w: 26 }, { label: "1 year", w: 52 }];
 const COMPARE = { Optimize: { on: [4, 5] }, Maintenance: { on: [6, 7] } };
 // Wording for the "Compared to recommended" column on Optimize / Maintenance plans.
 const CMP_WORDS = { badge: "Recommended by Dr. Steve" };
+// Insurance coverage (optional, Optimize / Maintenance): the CA enters what the patient's insurance will
+// cover during this plan, and the frequency table shows each option's cost beyond that coverage.
+const COVERAGE_NOTE = "Your insurer decides what it pays; any amount it doesn't cover is yours.";
 const YEARLY_WEEKS = 52;   // plans this long must include a progress exam around 6 months (CCO)
 const PROMISE_PHASE = "Reconnect";   // the Connect Care Promise is only offered on Reconnect plans
 const PROGRESS_EXAM_PHASES = ["Reconnect"];   // progress exams are on by default here; later phases start at None
@@ -718,7 +721,7 @@ const TM = { Reconnect: "Reconnect™" };   // how each phase is written in the 
 const GC_LOGO = `<img src="gocardless-logo.png" alt="GoCardless" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'GoCardless'}))">`;
 
 /* ---------- state ---------- */
-const S = { set: { audience: false, phase: false, coll: false, tf: false, rec: false, cur: false }, extraQ: {}, rec: -1, cur: -1, pick: -1, choice: "full", cmp: [], audience: "Adult", phase: "Reconnect", bands: START_BANDS.map(([f, w]) => ({ q: FREQS.findIndex(x => x[0] === f), w })), progSig: "", progManual: null };
+const S = { set: { audience: false, phase: false, coll: false, tf: false, rec: false, cur: false }, extraQ: {}, cov: 0, rec: -1, cur: -1, pick: -1, choice: "full", cmp: [], audience: "Adult", phase: "Reconnect", bands: START_BANDS.map(([f, w]) => ({ q: FREQS.findIndex(x => x[0] === f), w })), progSig: "", progManual: null };
 const $ = id => document.getElementById(id);
 // Visit bands start blank: fs / ws say whether the CA has picked the frequency / weeks yet.
 S.bands.forEach(b => { b.fs = false; b.ws = false; });
@@ -748,7 +751,7 @@ function drawForm() {
   chips($("audience"), [{ label: "Connect Adults", v: "Adult" }, { label: "Connect Kids", v: "Kids" }], it => S.set.audience && it.v === S.audience,
     it => { S.set.audience = true; S.audience = it.v; autoGuide(); autoBonus(); document.body.classList.toggle("kids", it.v === "Kids"); });
   chips($("phase"), PHASES.map(p => ({ label: p })), it => S.set.phase && it.label === S.phase, it => { const wasCmp = !!COMPARE[S.phase]; S.set.phase = true; S.set.tf = false; S.set.rec = false; S.set.cur = false; S.phase = it.label; autoBonus(); applyClosureDefault(); $("nProg").value = PROGRESS_EXAM_PHASES.includes(S.phase) ? "1" : "0";
-      const cmp = COMPARE[S.phase]; S.cmp = cmp ? [...cmp.on] : []; S.rec = -1; S.cur = -1; S.pick = -1; S.extraQ = {};
+      const cmp = COMPARE[S.phase]; S.cmp = cmp ? [...cmp.on] : []; S.rec = -1; S.cur = -1; S.pick = -1; S.extraQ = {}; S.cov = 0;
       if (cmp) S.bands = [{ q: cmp.on[0], w: TIMEFRAMES[0].w, fs: true, ws: true }];
       else if (wasCmp) S.bands = START_BANDS.map(([f, w]) => ({ q: FREQS.findIndex(x => x[0] === f), w, fs: false, ws: false })); });
   chips($("ccPick"), [{ label: "Yes, Connect Collective", v: true }, { label: "No, standard price", v: false }], it => S.set.coll && it.v === $("cc").checked,
@@ -784,13 +787,29 @@ function drawCompare() {
     ${considered().length ? `<div class="lbl">Boost check-ups (optional)</div>${considered().map(q =>
       `<label class="xq"><span>${FREQS[q][1]}</span><select data-xq="${q}">${[0, ...Array.from({ length: EXTRA_CHECKUPS_MAX }, (_, i) => i + 1)].map(n =>
         `<option value="${n}" ${(S.extraQ[q] || 0) === n ? "selected" : ""}>${n ? `+ ${n} boost` : "None"}</option>`).join("")}</select></label>`).join("")}
-    <p class="hint">Added to that option only, at the visit price. Its total and payments go up to match.</p>` : ""}`;
+    <p class="hint">Added to that option only, at the visit price. Its total and payments go up to match.</p>` : ""}
+    <label>Insurance coverage for this plan (optional)<input type="number" id="covAmt" min="0" step="50" inputmode="numeric" placeholder="e.g. 1200" value="${S.cov || ""}"></label>
+    <p class="hint" id="covHint">${covHint()}</p>`;
+}
+// Insurance coverage: what a frequency costs over this plan, and the most frequent option the coverage fully pays for.
+function feeAt(q, c) { return r2((Math.ceil(c.weeks * FREQS[q][0] - 1e-9) + (S.extraQ[q] || 0) + c.nProg + 1) * c.price); }
+function covFit(c) { return S.cov > 0 ? INTERVALS.find(q => feeAt(q, c) <= S.cov + 1e-9) : undefined; }
+function covHint() {
+  if (!(S.cov > 0)) return "Only if they ask about using their insurance. Leave blank otherwise. Enter what's left for the plan's timeframe (e.g. $1,200 a year → $600 on a 6-month plan, unless they want to use it all).";
+  const c = compute(), q = covFit(c);
+  return q === undefined ? `${money(S.cov)} doesn't fully cover any frequency over ${c.weeks} weeks. The plan shows what each option costs beyond it.`
+    : `${money(S.cov)} fully covers ${FREQS[q][1].toLowerCase()} (${money(feeAt(q, c))}). It's added to the plan; every other option shows what it costs beyond the coverage.`;
 }
 $("cmpBox").addEventListener("click", e => {
   const t = e.target.closest("[data-tw]"); if (!t) return;
   S.bands[0].w = +t.dataset.tw; S.set.tf = true; drawCompare(); render();
 });
+$("cmpBox").addEventListener("input", e => { if (e.target.id !== "covAmt") return; S.cov = Math.max(0, parseFloat(e.target.value) || 0); $("covHint").textContent = covHint(); render(); });
 $("cmpBox").addEventListener("change", e => {
+  if (e.target.id === "covAmt") {   // the frequency the coverage fully pays for is always on the plan
+    const q = covFit(compute()); if (q !== undefined && q !== S.rec && q !== S.cur && !S.cmp.includes(q)) S.cmp = [...S.cmp, q];
+    syncPlanFreq(); drawCompare(); render(); return;
+  }
   if (e.target.id === "recFreq") { S.set.rec = true; S.rec = +e.target.value; S.cmp = S.cmp.filter(x => x !== S.rec); S.pick = -1; syncPlanFreq(); drawCompare(); render(); return; }
   if (e.target.id === "curFreq") { S.set.cur = true; S.cur = +e.target.value; S.cmp = S.cmp.filter(x => x !== S.cur); syncPlanFreq(); drawCompare(); render(); return; }
   if (e.target.dataset.xq !== undefined) { const n = +e.target.value, bq = +e.target.dataset.xq; if (n) S.extraQ[bq] = n; else delete S.extraQ[bq]; render(); return; }
@@ -899,13 +918,13 @@ function planCode() {
     a: S.audience, p: S.phase, b: S.bands.map(x => [x.q, x.w, +!!x.fs, +!!x.ws]), s: $("start").value, cc: +$("cc").checked,
     np: +$("nProg").value, pa: S.progManual ? [$("pa0").value, $("pa1").value].map(Number) : 0,
     bk: [+$("brk").checked, S.breaks.map(b => [b.d, b.w])],
-    in: INCLUDED.map(x => +$(x.id).checked), cm: S.cmp, ch: S.choice, cu: S.cur, pk: S.pick, rc: S.rec, ef: +$("examFree").checked, bq: S.extraQ, rq: S.set
+    in: INCLUDED.map(x => +$(x.id).checked), cm: S.cmp, ch: S.choice, cu: S.cur, pk: S.pick, rc: S.rec, ef: +$("examFree").checked, bq: S.extraQ, cv: S.cov, rq: S.set
   }));
 }
 function loadPlanCode(code) {
   const d = JSON.parse(unb64u(code.trim().replace(/^CP1-/, "")));
   if (d.p === "Maintain") d.p = "Maintenance";   // codes made before the rename
-  Object.assign(S, { audience: d.a, phase: d.p, bands: d.b.map(([q, w, fs = 1, ws = 1]) => ({ q, w, fs: !!fs, ws: !!ws })), cmp: d.cm || [], choice: d.ch || "full", cur: d.cu ?? -1, pick: d.pk ?? -1, rec: d.rc ?? -1, extraQ: d.bq || {}, set: Object.assign({ audience: true, phase: true, coll: true, tf: true, rec: true, cur: true }, d.rq) });
+  Object.assign(S, { audience: d.a, phase: d.p, bands: d.b.map(([q, w, fs = 1, ws = 1]) => ({ q, w, fs: !!fs, ws: !!ws })), cmp: d.cm || [], choice: d.ch || "full", cur: d.cu ?? -1, pick: d.pk ?? -1, rec: d.rc ?? -1, extraQ: d.bq || {}, cov: d.cv || 0, set: Object.assign({ audience: true, phase: true, coll: true, tf: true, rec: true, cur: true }, d.rq) });
   $("start").value = d.s; $("cc").checked = !!d.cc; $("examFree").checked = d.ef === undefined ? true : !!d.ef; $("nProg").value = String(d.np);
   $("brk").checked = !!d.bk[0];
   S.breaks = Array.isArray(d.bk[1]) ? d.bk[1].map(([bd, w]) => ({ d: bd, w })) : [{ d: d.bk[1], w: d.bk[2] }];
@@ -1103,7 +1122,7 @@ function compute() {
   const cmpSet = COMPARE[S.phase] ? (considered().length ? considered() : [S.bands[0].q]) : [];
   const cmpRows = cmpSet.length ? cmpSet.map(q => {
     const v = Math.ceil(weeks * FREQS[q][0] - 1e-9), x = S.extraQ[q] || 0, fee = r2((v + x + nProg + 1) * price);
-    return { q, label: FREQS[q][1], visits: v, fee, pay: r2(fee / nPay), pif: r2(fee - (examFree ? (nProg + 1) * price : 0)), perWeek: r2(fee / weeks), ppv: r2((v + x + nProg + 1) * PRICE_FULL), current: q === S.cur, recommended: q === S.rec, extra: x };
+    return { q, label: FREQS[q][1], visits: v, fee, pay: r2(fee / nPay), pif: r2(fee - (examFree ? (nProg + 1) * price : 0)), perWeek: r2(fee / weeks), ppv: r2((v + x + nProg + 1) * PRICE_FULL), current: q === S.cur, recommended: q === S.rec, extra: x, oop: S.cov > 0 ? r2(Math.max(0, fee - S.cov)) : 0 };
   }) : [];
   return { extraCU, extraFee, examFree, examSave, cmpRows, nPay, planOnly, stdTotal, collSave, brkW, breaks, price, collective, fullPricePhase, rows, schedule, weeks, visits, nProg, progAt, visitFee, progFee, reFee, total, disc, saving, full, n, pays, cardTotal, start, end, exWeeks, exVisits, exPaid };
 }
@@ -1145,6 +1164,7 @@ function fileNote(c, name, kid) {
   L.push(`Price: ${money(c.price)} per visit${c.collective ? " (Connect Collective)" : ""}`);
   if (c.extraCU) L.push(`Boost check-ups: ${c.extraCU} × ${money(c.price)} = ${money(c.extraFee)} (included in the program fee)`);
   L.push(`Program fee: ${money(c.total)}`);
+  if (S.cov > 0) L.push(`Insurance coverage entered: ${money(S.cov)} · Beyond coverage at this frequency: ${money(r2(Math.max(0, c.total - S.cov)))}`);
   if (choice === "full") {
     L.push(`Payment: OPTION 1, PAY IN FULL at the first visit (${d(c.start)}): ${money(c.full)}${c.disc ? ` (${c.disc}% reduction, saves ${money(c.saving)})` : ""}${c.examFree ? ` (exams at no charge, saves ${money(c.examSave)})` : ""}`);
     L.push(`No card processing fee on pay in full.`);
@@ -1170,15 +1190,23 @@ function cmpTable(c) {
   const plain = r => r.label.replace(/\s*\(.*\)/, "").replace(/^\w/, ch => ch.toLowerCase());
   const perDay = d => d >= 1 ? `$${Math.round(d)}` : money(d);
   const more = lower ? rec.visits + rec.extra - lower.visits - lower.extra : 0;   // extra check-ups count too
-  const call = more > 0 ? `<div class="callout"><b>${more} more check-up${more === 1 ? "" : "s"}</b> than ${plain(lower)}, for about ${perDay((rec.perWeek - lower.perWeek) / 7)} a day</div>` : "";
+  // Insurance coverage: compare the recommendation with the most frequent option the coverage fully pays for,
+  // and put the difference in the smallest honest unit (a day if it's $1 or more, otherwise a week).
+  const cov = S.cov > 0, fit = cov && rows.filter(r => !r.oop).sort((a, b) => b.visits - a.visits)[0];
+  const months = Math.max(1, Math.round(c.weeks * 12 / 52));
+  const small = v => v / c.weeks / 7 >= 1 ? `about ${money(r2(v / c.weeks / 7))} a day` : `about ${money(r2(v / c.weeks))} a week`;
+  const covCall = !cov || !rec ? "" : !rec.oop ? `<div class="callout"><b>Fully covered</b> by your ${money(S.cov)} insurance coverage</div>`
+    : fit && fit.visits < rec.visits ? `<div class="callout"><b>${rec.visits + rec.extra - fit.visits - fit.extra} more check-ups</b> than ${plain(fit)} (fully covered), for ${small(rec.oop)} beyond your coverage</div>` : "";
+  const call = covCall ? covCall : more > 0 ? `<div class="callout"><b>${more} more check-up${more === 1 ? "" : "s"}</b> than ${plain(lower)}, for about ${perDay((rec.perWeek - lower.perWeek) / 7)} a day</div>` : "";
   const inst = c.nPay > 1, pifCol = c.examFree && inst;   // pay in full skips the exams, so it gets its own price
   // Spell out what the total covers, so visits × price adds up on paper.
   const exams = c.nProg ? `${c.nProg > 1 ? c.nProg + " progress exams" : "progress exam"} + re-examination` : "re-examination";
   return `<table class="cmp num">
-        <thead><tr><th>How often</th><th>Visits</th>${pifCol ? "<th>Pay in full</th>" : ""}<th>${inst ? "Monthly instalments" : "Total"}</th><th></th></tr></thead>
-        <tbody>${rows.map(r => `<tr class="${r.recommended ? "rec" : ""} ${r.current ? "cur" : ""}"><td>${r.recommended ? `<span class="recbadge">${CMP_WORDS.badge}</span>` : ""}${r.label}${r.current ? `<small>Previous frequency</small>` : ""}<em>${r.visits} visits${r.extra ? ` + ${r.extra} boost check-up${r.extra > 1 ? "s" : ""}` : ""} + ${exams}, ${money(c.price)} each</em>${r.recommended ? call : ""}</td><td>${r.visits + r.extra}${r.extra ? `<em>incl. ${r.extra} boost</em>` : ""}</td>${pifCol ? `<td class="pif">${money(r.pif)}<em>save ${money(r2(r.fee - r.pif))}</em></td>` : ""}<td>${money(inst ? r.pay : r.fee)}${inst ? `<em>× ${c.nPay} = ${money(r.fee)}</em>` : ""}</td><td><span class="tick"><i></i>I choose this</span></td></tr>`).join("")}</tbody>
+        <thead><tr><th>How often</th><th>Visits</th>${pifCol ? "<th>Pay in full</th>" : ""}${cov ? "<th>Beyond your coverage</th>" : ""}<th>${inst ? "Monthly instalments" : "Total"}</th><th></th></tr></thead>
+        <tbody>${rows.map(r => `<tr class="${r.recommended ? "rec" : ""} ${r.current ? "cur" : ""}"><td>${r.recommended ? `<span class="recbadge">${CMP_WORDS.badge}</span>` : ""}${r.label}${r.current ? `<small>Previous frequency</small>` : ""}<em>${r.visits} visits${r.extra ? ` + ${r.extra} boost check-up${r.extra > 1 ? "s" : ""}` : ""} + ${exams}, ${money(c.price)} each</em>${r.recommended ? call : ""}</td><td>${r.visits + r.extra}${r.extra ? `<em>incl. ${r.extra} boost</em>` : ""}</td>${pifCol ? `<td class="pif">${money(r.pif)}<em>save ${money(r2(r.fee - r.pif))}</em></td>` : ""}${cov ? `<td class="${r.oop ? "" : "pif"}">${r.oop ? `${money(r2(r.oop / months))} a month<em>${money(r.oop)} total</em>` : `Covered<em>${money(r2(S.cov - r.fee))} left over</em>`}</td>` : ""}<td>${money(inst ? r.pay : r.fee)}${inst ? `<em>× ${c.nPay} = ${money(r.fee)}</em>` : ""}</td><td><span class="tick"><i></i>I choose this</span></td></tr>`).join("")}</tbody>
       </table>
-      ${c.collSave ? `<p class="cmp-note">Connect Collective member pricing applies when you choose option 1 or option 2: every visit and exam is ${money(c.price)} instead of ${money(PRICE_FULL)}, so you save ${money(PRICE_FULL - c.price)} on each one.</p>` : ""}`;
+      ${c.collSave ? `<p class="cmp-note">Connect Collective member pricing applies when you choose option 1 or option 2: every visit and exam is ${money(c.price)} instead of ${money(PRICE_FULL)}, so you save ${money(PRICE_FULL - c.price)} on each one.</p>` : ""}
+      ${cov ? `<p class="cmp-note">"Beyond your coverage" is based on ${money(S.cov)} of insurance coverage over these ${c.weeks} weeks, spread over ${months} months${pifCol ? ", at the monthly instalment price (paying in full lowers it)" : ""}. ${COVERAGE_NOTE}</p>` : ""}`;
 }
 
 function render() {

@@ -275,7 +275,8 @@ body.incomplete .paper { filter: blur(5px); opacity: .8; pointer-events: none; u
 /* investment options: three choices, best value first */
 .who .tf small { display: block; font: 600 12px var(--body); color: var(--faint); margin-top: 2px; }
 .cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
-.cmp th { font: 600 11.5px var(--body); color: var(--soft); text-align: right; padding: 0 0 6px 12px; border-bottom: 1px solid var(--rule); }
+.cmp th { font: 600 11.5px var(--body); color: var(--soft); text-align: right; vertical-align: bottom; padding: 0 0 6px 12px; border-bottom: 1px solid var(--rule); }
+.cmp th .opt { display: block; font-weight: 800; color: var(--ink); }   /* same option numbers as "How would you like to pay?" */
 .cmp th:first-child, .cmp td:first-child { text-align: left; padding-left: 12px; }
 .cmp th:last-child, .cmp td:last-child { padding-right: 12px; }
 .cmp td { text-align: right; padding: 9px 0 9px 12px; border-bottom: 1px solid var(--rule); white-space: nowrap; vertical-align: middle; }
@@ -1206,7 +1207,7 @@ function cmpTable(c) {
   // Spell out what the total covers, so visits × price adds up on paper.
   const exams = c.nProg ? `${c.nProg > 1 ? c.nProg + " progress exams" : "progress exam"} + re-examination` : "re-examination";
   return `<table class="cmp num">
-        <thead><tr><th>How often</th><th>Visits</th>${pifCol ? "<th>Pay in full</th>" : ""}${cov ? "<th>Beyond your coverage</th>" : ""}<th>${inst ? "Monthly instalments" : "Total"}</th><th></th></tr></thead>
+        <thead><tr><th>How often</th><th>Visits</th>${pifCol ? "<th><span class=\"opt\">Option 1</span>Pay in full</th>" : ""}${cov ? "<th>Beyond your coverage</th>" : ""}<th>${inst ? "<span class=\"opt\">Option 2</span>Monthly instalments" : "Total"}</th><th></th></tr></thead>
         <tbody>${rows.map(r => `<tr class="${r.recommended ? "rec" : ""} ${r.current ? "cur" : ""}"><td>${r.recommended ? `<span class="recbadge">${CMP_WORDS.badge}</span>` : ""}${r.label}${r.current ? `<small>Previous frequency</small>` : ""}<em>${r.visits} visits${r.extra ? ` + ${r.extra} boost check-up${r.extra > 1 ? "s" : ""}` : ""} + ${exams}, ${money(c.price)} each</em>${r.recommended ? call : ""}</td><td>${r.visits + r.extra}${r.extra ? `<em>incl. ${r.extra} boost</em>` : ""}</td>${pifCol ? `<td class="pif">${money(r.pif)}<em>save ${money(r2(r.fee - r.pif))}</em></td>` : ""}${cov ? `<td class="${r.oop ? "" : "pif"}">${r.oop ? `${money(r2(r.oop / months))} a month<em>${money(r.oop)} total</em>` : `Covered<em>${money(r2(S.cov - r.fee))} left over</em>`}</td>` : ""}<td>${money(inst ? r.pay : r.fee)}${inst ? `<em>× ${c.nPay} = ${money(r.fee)}</em>` : ""}</td><td><span class="tick"><i></i>I choose this</span></td></tr>`).join("")}</tbody>
       </table>
       ${c.collSave ? `<p class="cmp-note">Connect Collective member pricing applies when you choose option 1 or option 2: every visit and exam is ${money(c.price)} instead of ${money(PRICE_FULL)}, so you save ${money(PRICE_FULL - c.price)} on each one.</p>` : ""}
